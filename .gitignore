@@ -1,0 +1,11 @@
+# macOS
+.DS_Store
+._*
+
+# Python
+__pycache__/
+*.pyc
+
+# Derleme ciktilari
+# board'daki derleme ciktilari (sim/gem5/bin/gs_sim kasitli olarak repoda)
+/bin/
