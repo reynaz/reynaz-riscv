@@ -1,0 +1,46 @@
+### uname
+Linux orangepirv2 6.18.50-current-spacemit #1 SMP PREEMPT_DYNAMIC Mon Sep  7 17:01:47 UTC 2026 riscv64 GNU/Linux
+### cpuinfo (ilk cekirdek)
+processor	: 0
+hart		: 0
+model name	: Spacemit(R) X60
+isa		: rv64imafdcv_zicbom_zicboz_zicntr_zicond_zicsr_zifencei_zihintpause_zihpm_zaamo_zalrsc_zfh_zfhmin_zca_zcd_zba_zbb_zbc_zbs_zkt_zve32f_zve32x_zve64d_zve64f_zve64x_zvfh_zvfhmin_zvkt_sscofpmf_sstc_svinval_svnapot_svpbmt
+mmu		: sv39
+uarch		: spacemit,x60
+mvendorid	: 0x710
+marchid		: 0x8000000058000001
+mimpid		: 0x1000000049772200
+hart isa	: rv64imafdcv_zicbom_zicboz_zicntr_zicond_zicsr_zifencei_zihintpause_zihpm_zaamo_zalrsc_zfh_zfhmin_zca_zcd_zba_zbb_zbc_zbs_zkt_zve32f_zve32x_zve64d_zve64f_zve64x_zvfh_zvfhmin_zvkt_sscofpmf_sstc_svinval_svnapot_svpbmt
+### perf_event_paranoid
+2
+### /sys/bus/event_source/devices
+--- cpu (type=4, cpumask=)
+  format/event: config:0-55
+  format/firmware: config:62-63
+--- kprobe (type=8, cpumask=)
+  format/retprobe: config:0
+--- software (type=1, cpumask=)
+--- tracepoint (type=2, cpumask=)
+--- uprobe (type=9, cpumask=)
+  format/ref_ctr_offset: config:32-63
+  format/retprobe: config:0
+### platform aygitlari (ddr/dmc/pmu/mem/ciu)
+c0058500.ddraxi_mon
+d4050000.mpmu
+d4282800.apmu
+d4282c00.ciu
+pmu
+riscv-pmu-sbi
+### device tree: pmu dugumleri
+### device tree: riscv,isa-extensions (cpu0)
+i m a f d c v zicbom zicboz zicntr zicond zicsr zifencei zihintpause zihpm zfh zfhmin zba zbb zbc zbs zkt zvfh zvfhmin zvkt sscofpmf sstc svinval svnapot svpbmt 
+### cache bilgileri
+cpu0 index0: L1 Instruction 32K ways=4 line=64 sets=128 shared=0
+cpu0 index1: L1 Data 32K ways=4 line=64 sets=128 shared=0
+cpu0 index2: L2 Unified 512K ways=16 line=64 sets=512 shared=0-3
+cpu4 index0: L1 Instruction 32K ways=4 line=64 sets=128 shared=4
+cpu4 index1: L1 Data 32K ways=4 line=64 sets=128 shared=4
+cpu4 index2: L2 Unified 512K ways=16 line=64 sets=512 shared=4-7
+### dmesg pmu (izin varsa)
+[    4.165885] riscv-pmu-sbi: SBI PMU extension is available
+[    4.165932] riscv-pmu-sbi: 16 firmware and 18 hardware counters

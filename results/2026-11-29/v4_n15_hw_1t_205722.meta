@@ -1,0 +1,19 @@
+date: 2026-11-29T20:57:22+03:00
+cmd: ./bin/gate_sweep 15 50
+omp: NUM_THREADS=1 PLACES={0} PROC_BIND=spread
+load_before: 1.06 0.59 0.25 1/203 4431
+users: rDogan 
+governor: performance
+freq_khz: 1800000 1800000 1800000 1800000 1800000 1800000 1800000 1800000 
+temp_mC: 36000 36000 
+mem_avail_MB: 7546
+thp: 
+gcc: gcc (Debian 14.2.0-19) 14.2.0
+top_cpu:
+USER     %CPU COMMAND
+rDogan    200 ps
+rDogan   11.1 run_exp.sh
+rDogan    0.1 systemd
+rDogan    0.0 bash
+rDogan    0.0 bash
+load_after: 1.06 0.59 0.25 1/203 4454

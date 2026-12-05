@@ -1,0 +1,19 @@
+date: 2026-11-29T20:53:29+03:00
+cmd: ./bin/pmu_tara 0x00 0xff
+omp: NUM_THREADS= PLACES=cores PROC_BIND=spread
+load_before: 0.29 0.07 0.02 1/206 4185
+users: rDogan 
+governor: performance
+freq_khz: 1800000 1800000 1800000 1800000 1800000 1800000 1800000 1800000 
+temp_mC: 37000 38000 
+mem_avail_MB: 7562
+thp: 
+gcc: gcc (Debian 14.2.0-19) 14.2.0
+top_cpu:
+USER     %CPU COMMAND
+rDogan    300 ps
+rDogan   11.1 run_exp.sh
+rDogan    0.6 bash
+rDogan    0.3 systemd
+rDogan    0.1 bash
+load_after: 0.95 0.46 0.18 1/204 4208

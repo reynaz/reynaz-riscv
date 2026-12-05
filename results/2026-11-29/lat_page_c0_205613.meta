@@ -1,0 +1,19 @@
+date: 2026-11-29T20:56:13+03:00
+cmd: ./bin/lat_chase -m page -s 4 -S 262144 -c 0
+omp: NUM_THREADS= PLACES=cores PROC_BIND=spread
+load_before: 0.95 0.46 0.18 1/204 4216
+users: rDogan 
+governor: performance
+freq_khz: 1800000 1800000 1800000 1800000 1800000 1800000 1800000 1800000 
+temp_mC: 36000 37000 
+mem_avail_MB: 7589
+thp: 
+gcc: gcc (Debian 14.2.0-19) 14.2.0
+top_cpu:
+USER     %CPU COMMAND
+rDogan    300 ps
+rDogan   11.1 run_exp.sh
+rDogan    0.1 systemd
+rDogan    0.0 bash
+rDogan    0.0 bash
+load_after: 0.97 0.51 0.21 1/205 4240
