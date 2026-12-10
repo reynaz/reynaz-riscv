@@ -1,0 +1,5 @@
+qft_n20.txt: n=20, 240 kapi, 30 adim (9 yerel blok, 219 kapi blokta, 21 tam gecis), aos, 4 thread, B=13 (parca 64.0 KB), remap=0
+level 1 thread 0x3f95b844c0 affinity 0
+level 1 thread 0x3f95382100 affinity 1
+level 1 thread 0x3f94b81100 affinity 2
+level 1 thread 0x3f94380100 affinity 3

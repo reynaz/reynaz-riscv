@@ -1,0 +1,19 @@
+date: 2026-12-09T22:44:13+03:00
+cmd: ./bin/circsim_aos circuits/random_n20.txt -r 2 -B 13 -R
+omp: NUM_THREADS=2 PLACES=cores PROC_BIND=spread
+load_before: 1.79 0.92 0.38 1/202 280140
+users: rDogan 
+governor: performance
+freq_khz: 1600000 1600000 1600000 1600000 1600000 1600000 1600000 1600000 
+temp_mC: 37000 37000 
+mem_avail_MB: 7584
+thp: 
+gcc: gcc (Debian 14.2.0-19) 14.2.0
+top_cpu:
+USER     %CPU COMMAND
+rDogan    200 ps
+rDogan   11.1 run_exp.sh
+root      0.0 rcu_preempt
+root      0.0 kswapd0
+rDogan    0.0 sshd-session
+load_after: 1.81 0.93 0.39 1/202 280164

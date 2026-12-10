@@ -1,0 +1,19 @@
+date: 2026-12-09T22:45:15+03:00
+cmd: ./bin/circsim_aos circuits/qft_n20.txt -r 2 -R
+omp: NUM_THREADS=8 PLACES=cores PROC_BIND=spread
+load_before: 3.50 1.53 0.63 1/203 280826
+users: rDogan 
+governor: performance
+freq_khz: 1600000 1600000 1600000 1600000 1600000 1600000 1600000 1600000 
+temp_mC: 47000 47000 
+mem_avail_MB: 7584
+thp: 
+gcc: gcc (Debian 14.2.0-19) 14.2.0
+top_cpu:
+USER     %CPU COMMAND
+rDogan   11.1 run_exp.sh
+root      0.0 rcu_preempt
+root      0.0 kswapd0
+rDogan    0.0 sshd-session
+rDogan    0.0 olcum_turB.sh
+load_after: 3.50 1.53 0.63 1/203 280856

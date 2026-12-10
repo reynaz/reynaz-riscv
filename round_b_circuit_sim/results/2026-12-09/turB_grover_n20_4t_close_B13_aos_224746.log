@@ -1,0 +1,5 @@
+grover_n20.txt: n=20, 590 kapi, 238 adim (31 yerel blok, 383 kapi blokta, 207 tam gecis), aos, 4 thread, B=13 (parca 64.0 KB), remap=0
+level 1 thread 0x3f90a5f4c0 affinity 0
+level 1 thread 0x3f9025d100 affinity 1
+level 1 thread 0x3f8fa5c100 affinity 2
+level 1 thread 0x3f8f25b100 affinity 3

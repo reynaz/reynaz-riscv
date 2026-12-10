@@ -1,0 +1,19 @@
+date: 2026-12-09T22:48:04+03:00
+cmd: ./bin/circsim_aos circuits/grover_n20.txt -r 2 -B 13 -R
+omp: NUM_THREADS=4 PLACES=cores PROC_BIND=close
+load_before: 3.29 2.44 1.16 1/205 282107
+users: rDogan 
+governor: performance
+freq_khz: 1600000 1600000 1600000 1600000 1600000 1600000 1600000 1600000 
+temp_mC: 43000 42000 
+mem_avail_MB: 7582
+thp: 
+gcc: gcc (Debian 14.2.0-19) 14.2.0
+top_cpu:
+USER     %CPU COMMAND
+rDogan   11.1 run_exp.sh
+root      0.0 rcu_preempt
+root      0.0 kswapd0
+rDogan    0.0 olcum_turB.sh
+rDogan    0.0 sshd-session
+load_after: 3.43 2.48 1.18 1/205 282133

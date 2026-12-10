@@ -1,0 +1,6 @@
+random_n20.txt: n=20, 300 kapi, 128 adim (54 yerel blok, 226 kapi blokta, 74 tam gecis), aos, 4 thread, B=13 (parca 64.0 KB), remap=1
+perm (mantiksal->fiziksel): 0->17 1->12 2->1 3->13 4->2 5->18 6->3 7->9 8->14 9->0 10->19 11->15 12->16 13->7 14->10 15->5 16->8 17->4 18->11 19->6
+level 1 thread 0x3f863c34c0 affinity 0
+level 1 thread 0x3f85bc1100 affinity 1
+level 1 thread 0x3f853c0100 affinity 2
+level 1 thread 0x3f84bbf100 affinity 3
