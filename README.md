@@ -13,6 +13,7 @@ Notes in Turkish refer to the rounds as "Tur 0/A/B/C".
 | `round_0_characterization/` | gate_sweep v2–v4 qubit sweep (1–8 threads, spread/close/unbound), STREAM bandwidth | Oct 28 – Nov 12 |
 | `round_a_diagnostics/` | L1/L2/RAM latency (`lat_chase`), PMU discovery (`pmu_tara`), software prefetch (`zicbop_test`), gate_sweep with HW counters | Nov 29 |
 | `round_b_circuit_sim/` | Circuit simulator (`circsim.c`): QFT, Grover, random circuits; baseline / cache blocking / qubit remapping / AoS–SoA. `tools/gen_circuits.py` (Qiskit, on the Mac), `circuits/` (gate lists + fp64 references) | Dec 9 – |
+| `round_d_dram_bw/` | Real DRAM→CPU bandwidth via `/dev/ddr_bw` (SpacemiT ddraxi_mon): calibration, gate_sweep per qubit, STREAM check | Dec 10 – |
 | `round_c_arch_sim/` | QEMU cache plugin and gem5 (AWS) models with/without prefetcher | Nov 24 – Dec 5 |
 
 ## Running on the board

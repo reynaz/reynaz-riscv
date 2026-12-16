@@ -1,0 +1,37 @@
+### uname
+Linux orangepirv2 6.18.50-current-spacemit #1 SMP PREEMPT_DYNAMIC Mon Sep  7 17:01:47 UTC 2026 riscv64 GNU/Linux
+### loadavg
+0.00 0.00 0.00 1/202 3934
+### THP
+cat: /sys/kernel/mm/transparent_hugepage/enabled: No such file or directory
+cat: /sys/kernel/mm/transparent_hugepage/defrag: No such file or directory
+### governor/freq cpu0
+performance
+1800000
+### perf_event_paranoid
+2
+### cpuidle cpu0
+cat: '/sys/devices/system/cpu/cpu0/cpuidle/state*/name': No such file or directory
+cat: '/sys/devices/system/cpu/cpu0/cpuidle/state*/disable': No such file or directory
+cat: '/sys/devices/system/cpu/cpu0/cpuidle/state*/usage': No such file or directory
+/sys/devices/system/cpu/cpu0/cpuidle/state*  disable= usage=
+### /proc/x60_pf
+cat: /proc/x60_pf: No such file or directory
+### firmware izleri
+[    0.000000] SBI specification v1.0 detected
+[    0.000000] SBI implementation ID=0x1 Version=0x10003
+[    3.500212] 0x000000070000-0x0000000a0000 : "opensbi"
+### lsblk
+NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+mtdblock0    31:0    0    64K  0 disk 
+mtdblock1    31:1    0    64K  0 disk 
+mtdblock2    31:2    0   256K  0 disk 
+mtdblock3    31:3    0    64K  0 disk 
+mtdblock4    31:4    0   192K  0 disk 
+mtdblock5    31:5    0  15.4M  0 disk 
+mmcblk0     179:0    0 238.8G  0 disk 
+└─mmcblk0p1 179:1    0 236.4G  0 part /var/log.hdd
+                                      /
+zram0       250:0    0   3.8G  0 disk [SWAP]
+zram1       250:1    0    50M  0 disk /var/log
+zram2       250:2    0     0B  0 disk 

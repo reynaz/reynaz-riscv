@@ -1,0 +1,22 @@
+cmd,n,targets,mode,G,b,time_ms_per_gate,ns_per_amp,slow_vs_q0_pct,l1d_miss_per_line,mux,checksum
+check kmode=0 q=0 mode=blk maxdiff=0
+check kmode=0 q=0 mode=blk_touch maxdiff=0
+check kmode=0 q=0 mode=swpf maxdiff=0
+check kmode=0 q=0 mode=blk_swpf maxdiff=0
+check kmode=0 q=7 mode=blk maxdiff=0
+check kmode=0 q=7 mode=blk_touch maxdiff=0
+check kmode=0 q=7 mode=swpf maxdiff=0
+check kmode=0 q=7 mode=blk_swpf maxdiff=0
+check kmode=1 q=7 mode=blk maxdiff=0
+check kmode=1 q=7 mode=blk_touch maxdiff=0
+check kmode=1 q=7 mode=swpf maxdiff=0
+check kmode=1 q=7 mode=blk_swpf maxdiff=0
+check kmode=1 q=7 mode=blk maxdiff=0
+check kmode=1 q=7 mode=blk_touch maxdiff=0
+check kmode=1 q=7 mode=swpf maxdiff=0
+check kmode=1 q=7 mode=blk_swpf maxdiff=0
+check kmode=1 q=7 mode=blk maxdiff=0
+check kmode=1 q=7 mode=blk_touch maxdiff=0
+check kmode=1 q=7 mode=swpf maxdiff=0
+check kmode=1 q=7 mode=blk_swpf maxdiff=0
+check OK

@@ -1,0 +1,9 @@
+olay,L1 (16KiB chase),L2 (256KiB chase),DRAM (64MiB chase),SEQ (64MiB sıralı),anlam
+L1D read miss (Linux),36,1048482,1048501,2279,referans (ölçüm)
+dTLB read miss (Linux),8,791829,1047546,16393,referans (ölçüm)
+cycles,2117414,39767277,504940298,16509970,referans (ölçüm)
+ham 0xa3,4,5,1967301,16403,L2 demand miss? (ÇIKARIM)
+ham 0xb9,726,2214,1216240,3818,L2 miss / refill? (ÇIKARIM)
+ham 0xac,49,1048218,2074611,1055541,L2 erişimi? (ÇIKARIM)
+ham 0x67,7418,70383826,979666382,17742897,bellek stall? ≈1.9× cycle (ÇIKARIM)
+ham 0x6b,4853,70373693,979804317,6151258,bellek stall? (ÇIKARIM)

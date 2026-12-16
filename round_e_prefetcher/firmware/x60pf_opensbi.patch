@@ -1,0 +1,44 @@
+--- a/platform/generic/spacemit/spacemit_k1.c	2026-12-14 12:52:45.166266485 +0000
++++ b/platform/generic/spacemit/spacemit_k1.c	2026-12-14 12:52:51.433941759 +0000
+@@ -496,11 +496,41 @@
+ }
+ #endif /* CONFIG_PLATFORM_SPACEMIT_K1X */
+ 
++/*
++ * Tur E: X60 veri prefetcher'ini S-mode'dan (Linux cekirdek modulu) acip kapatmak icin
++ * vendor SBI uzantisi. EID = 0x09000000 + mvendorid (K1: 0x09000710).
++ *   FID 0: MSETUP (CSR 0x7c0) degerini dondur (cagiran hart)
++ *   FID 1: a0 = 0 -> MSETUP.PFE (bit 5) temizle, a0 != 0 -> ayarla; yeni MSETUP'i dondur
++ * Sadece cagiran hart'i etkiler; modul her CPU'da ayri cagirir.
++ */
++#define X60PF_MSETUP_PFE	(1UL << 5)
++static int spacemit_k1_vendor_ext(long funcid, const struct sbi_trap_regs *regs,
++				  unsigned long *out_value,
++				  struct sbi_trap_info *out_trap,
++				  const struct fdt_match *match)
++{
++	switch (funcid) {
++	case 0:
++		*out_value = csr_read(CSR_MSETUP);
++		return 0;
++	case 1:
++		if (regs->a0)
++			csr_set(CSR_MSETUP, X60PF_MSETUP_PFE);
++		else
++			csr_clear(CSR_MSETUP, X60PF_MSETUP_PFE);
++		*out_value = csr_read(CSR_MSETUP);
++		return 0;
++	default:
++		return SBI_ENOTSUPP;
++	}
++}
++
+ const struct platform_override spacemit_k1 = {
+ 	.match_table = spacemit_k1_match,
+ 	.early_init = spacemit_k1_early_init,
+ 	.final_init = spacemit_k1_final_init,
+ 	.cold_boot_allowed = spacemit_cold_boot_allowed,
++	.vendor_ext_provider = spacemit_k1_vendor_ext,
+ #if defined(CONFIG_PLATFORM_SPACEMIT_K1X)
+ 	.emulate_load = spacemit_k1_emulate_load,
+ 	.emulate_store = spacemit_k1_emulate_store,

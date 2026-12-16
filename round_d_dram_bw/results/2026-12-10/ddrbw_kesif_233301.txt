@@ -1,0 +1,10 @@
+### kernel
+Linux orangepirv2 6.18.50-current-spacemit #1 SMP PREEMPT_DYNAMIC Mon Sep  7 17:01:47 UTC 2026 riscv64 GNU/Linux
+### /dev ddr
+crw------- 1 root root    238,   0 Nov 28 16:00 ddr_bw
+### surucu
+lrwxrwxrwx 1 root root 0 Dec  9 19:59 /sys/bus/platform/devices/c0058500.ddraxi_mon/driver -> ../../../../bus/platform/drivers/spacemit-ddraxi-mon
+### dmesg ddrbw
+[    3.449624] [ddrbw] MAJOR is 238
+[    3.449643] [ddrbw] MINOR is 0
+### devfreq
