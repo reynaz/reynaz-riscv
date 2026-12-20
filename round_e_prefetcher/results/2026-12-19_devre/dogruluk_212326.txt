@@ -1,0 +1,1 @@
+dogruluk: 48 testten 48 hatali

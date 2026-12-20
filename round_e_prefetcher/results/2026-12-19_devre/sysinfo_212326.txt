@@ -1,0 +1,4 @@
+Linux orangepirv2 6.18.50-current-spacemit #1 SMP PREEMPT_DYNAMIC Mon Sep  7 17:01:47 UTC 2026 riscv64 GNU/Linux
+0.00 0.00 0.00 1/197 9081
+performance
+1800000
