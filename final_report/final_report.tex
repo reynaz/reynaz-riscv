@@ -1,0 +1,860 @@
+% =====================================================================
+%  Parallel Programming -- Final checkpoint report
+%  State-vector simulation on the SpacemiT X60 (Orange Pi RV2)
+%  Source data: reynaz-riscv/{round_0_characterization, round_a_diagnostics,
+%               round_c_arch_sim, round_b_circuit_sim, round_e_prefetcher}/results
+%  Figures: figs/*.pdf (generated from the result files)
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\qq}[1]{$q{=}#1$}
+\lstset{basicstyle=\ttfamily\scriptsize,columns=fullflexible,frame=single,
+        framerule=0.3pt,aboveskip=4pt,belowskip=2pt,xleftmargin=2pt,xrightmargin=2pt}
+
+\begin{document}
+\title{Why Does One Gate Run Twice as Slow?\\
+Memory Placement, Prefetching and Cache Blocking for State-Vector Quantum
+Simulation on an In-Order RISC-V Processor}
+
+\author{\IEEEauthorblockN{Reyyan Naz Do\u{g}an}
+\IEEEauthorblockA{Department of Computer Engineering\\
+Ankara Y{\i}ld{\i}r{\i}m Beyaz{\i}t University\\
+Parallel Programming -- Final Project Report}}
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{abstract}
+State-vector quantum simulation is memory-bound: a one-qubit gate performs
+14 floating-point operations per 16 bytes moved. We study how the
+\emph{position} of the target qubit, which fixes the memory access pattern,
+affects gate time on the Orange Pi RV2 board (SpacemiT K1, eight in-order
+X60 RISC-V cores). Applying the same $R_x$ gate with the same instruction
+count to every qubit of a 24-qubit state, we find that qubits 7 and 8 are
+114\,\% and 78\,\% slower than qubit 0. Using latency micro-benchmarks,
+hardware counters, gem5 simulation and a set of prefetcher probes, we show
+that the cause is the X60's hardware stride prefetcher: it learns a stream
+only after two to three accesses inside one 4\,KiB page and therefore fails
+on the two short interleaved streams that a gate on qubit 7 or 8 produces,
+so the in-order core waits for DRAM ($\approx$172\,ns) instead of the L2
+($\approx$19\,ns). We then build an OpenMP circuit simulator and evaluate
+cache blocking, static qubit remapping and a sequential pre-touch on QFT,
+Grover and random circuits (20 qubits). Cache blocking is the robust
+technique: it reduces the qubit-7 penalty from 112\,\% to 33\,\% and, more
+importantly for parallel execution, removes the DRAM bandwidth bottleneck,
+raising 8-thread speedup over one thread from 3.9--5.0$\times$ to
+5.5--6.8$\times$ and giving 1.5--1.7$\times$ over the 8-thread baseline.
+A sequential pre-touch recovers most of the remaining penalty; qubit
+remapping is not reliable.
+\end{abstract}
+
+% ---------------------------------------------------------------------
+\section{Introduction}\label{sec:intro}
+
+Simulating an $n$-qubit circuit with the state-vector method stores
+$2^n$ complex amplitudes and updates all of them for every gate. The
+arithmetic per amplitude is small (14 FLOP for a one-qubit gate) while
+every amplitude is read and written once, so the arithmetic intensity is
+$\approx$0.88\,FLOP/B in single precision. On almost any processor the
+simulation is therefore limited by the memory system, not by the cores.
+How the data is laid out and traversed, and how many cores compete for
+the same memory, decide performance.
+
+Earlier work on this question was done on out-of-order x86 CPUs and GPUs.
+Results there are mixed. Thomaz et~al.~\cite{thomaz2026} report clear gains
+from cache blocking on integrated GPUs but none on the out-of-order CPUs
+they tested (one circuit family, QPE); Rezaei et~al.~\cite{rezaei2025}
+report that blocking did not help QFT on Xeon; on GPUs it is reported to
+give large gains~\cite{wang2026}. Volokitin et~al.~\cite{volokitin2023}
+found blocking beneficial on older in-order RISC-V boards, but for other
+kernels. Shi et~al.~\cite{shi2026europar} ran a state-vector simulator on
+the same X60 core, but studied vectorisation rather than the memory
+system. To the best of our knowledge, the qubit-dependent memory behaviour
+of state-vector simulation and the role of the hardware prefetcher on an
+in-order RISC-V core have not been characterised.
+
+The in-order X60 is an interesting test case: it cannot hide a cache miss
+behind independent work, its L2 is small (512\,KiB per four cores) and its
+DRAM bandwidth saturates with only two threads. This report asks three
+questions. First, does the position of the target qubit, and therefore the
+data placement it implies, change gate time, and if so, why? Second, can
+cache blocking, qubit remapping, software prefetch or a sequential
+pre-touch remove the effect? Third, how do these techniques change
+multi-threaded scaling?
+
+To answer them we first sweep the same gate over every qubit on the board
+and find a penalty window at \qq{5}--8 that peaks at $+114$\,\% at \qq{7},
+although the instruction count does not change (Sec.~\ref{sec:s1}). We then
+separate misses served by the L2 from misses served by DRAM using the cost
+per miss, an L2-resident control and gem5, and build a black-box model of
+the X60 prefetcher with micro-benchmarks (Secs.~\ref{sec:s2}--\ref{sec:s5}).
+Finally, we write an OpenMP circuit simulator, verify it against Qiskit
+references, and evaluate blocking, remapping and pre-touch on real circuits
+with 1--8 threads. The main result for parallel execution is that blocking
+is what makes eight threads pay off (Secs.~\ref{sec:s4} and
+\ref{sec:parallel}). All measurement scripts are available and reproduce
+every number in this report (Appendix~\ref{app:repro}).
+
+% ---------------------------------------------------------------------
+\section{Background}\label{sec:background}
+
+\paragraph*{State-vector simulation}
+An $n$-qubit state is a vector $\psi$ of $2^n$ complex amplitudes. A
+one-qubit gate $U$ on qubit $q$ updates every pair $(i,\,i+2^q)$ whose
+bit $q$ is zero:
+\begin{equation}
+\begin{pmatrix}\psi_i\\ \psi_{i+2^q}\end{pmatrix}\leftarrow
+U\begin{pmatrix}\psi_i\\ \psi_{i+2^q}\end{pmatrix},\quad
+R_x(\theta)=\begin{pmatrix}\cos\frac{\theta}{2} & -i\sin\frac{\theta}{2}\\
+-i\sin\frac{\theta}{2} & \cos\frac{\theta}{2}\end{pmatrix}.
+\end{equation}
+We store single-precision complex numbers interleaved (AoS, 8\,B per
+amplitude). The two partners of a pair are therefore $8\cdot2^q$ bytes
+apart: 256\,B at \qq{5}, 1\,KiB at \qq{7}, 4\,KiB (one page) at \qq{9}. A
+gate on qubit $q$ reads two sequential streams: a \emph{run} of $2^q$
+amplitudes from the lower half, the matching run from the upper half, then
+skips ahead. Diagonal gates (Z, S, T, CZ, controlled phase) multiply each
+amplitude by a scalar and need no pairs, so their access pattern is a
+single sequential pass for every qubit.
+
+\paragraph*{Memory hierarchy and prefetching}
+A \emph{hardware prefetcher} watches the addresses of cache misses,
+recognises a pattern such as a constant stride and fetches lines before
+they are requested. A next-line prefetcher only fetches the following
+line; a stride prefetcher learns a constant distance. Prefetchers usually
+train inside a physical page, because the next virtual page may be
+anywhere in physical memory.
+
+\paragraph*{In-order cores and memory-level parallelism}
+An out-of-order core keeps executing independent instructions after a
+miss and can have many misses in flight (memory-level parallelism, MLP).
+An in-order core stalls at the first instruction that uses the missing
+value. On such a core the latency of each miss that the prefetcher does
+not cover is paid almost in full.
+
+\paragraph*{Optimisation techniques}
+\emph{Cache blocking} splits the state into chunks that fit in the cache
+and applies all consecutive gates whose target lies inside a chunk
+(``local'' gates) before moving on, so the chunk is loaded from DRAM once
+per group of gates instead of once per gate. Gates on higher (``global'')
+qubits still need a full pass. \emph{Qubit remapping} relabels logical
+qubits so that frequently used qubits sit at fast physical positions.
+\emph{Software prefetch} inserts explicit prefetch instructions.
+\emph{Pre-touch} reads a chunk sequentially before applying gates to it,
+so the prefetcher sees a pattern it recognises.
+
+% ---------------------------------------------------------------------
+\section{Related Work}\label{sec:related}
+
+\paragraph*{Memory optimisation in state-vector simulation}
+H\"aner and Steiger~\cite{haner2017} laid the foundations for
+high-performance state-vector simulation: $k$-qubit kernels, gate
+clustering, cache-associativity limits ($2^k$ must not exceed the number of
+ways) and a static qubit mapping that keeps frequently used qubits at low
+positions, giving up to 2$\times$. Fatima and
+Markov~\cite{fatima2021} accelerate single-node Schr\"odinger-style
+simulation through gate fusion and careful memory traversal. Rezaei
+et~al.~\cite{rezaei2025} optimise QuEST with an AoS layout, AVX-512, software
+prefetch and NUMA-aware placement and reach up to $\approx$6$\times$; they
+report that cache blocking did not help QFT on their Xeon. Thomaz
+et~al.~\cite{thomaz2026} block for the last-level cache with an LRU choice
+of local qubits; they see large gains on integrated GPUs but not on
+out-of-order CPUs, which they attribute to MLP without testing it. Wang
+et~al.~\cite{wang2026} report that on H100 GPUs cache blocking is more
+effective than gate fusion. Doi and Horii~\cite{doi2020} introduced
+chunk-based blocking in Qiskit Aer.
+
+\paragraph*{RISC-V performance}
+Shi et~al.~\cite{shi2026europar} evaluate RVV code, including a
+state-vector simulator, on the X60 and find that it is not faster than the
+best scalar code. Nassyr et~al.~\cite{nassyr2026} benchmark RVV~1.0 HPC
+kernels on several boards including the K1 and conclude that performance is
+limited by memory. Volokitin et~al.~\cite{volokitin2023} show that blocking
+and loop reordering help memory-bound kernels on in-order RISC-V boards
+(C906, U74). Almerol et~al.~\cite{almerol2026} find that placement with
+respect to clusters and shared L2 is critical on the SG2044.
+
+\paragraph*{Our position}
+We combine the two lines: we measure the memory behaviour of state-vector
+simulation on an in-order RISC-V core, explain it through the hardware
+prefetcher, and test the MLP explanation directly on an in-order core.
+
+% ---------------------------------------------------------------------
+\section{Experimental Setup and Methodology}\label{sec:setup}
+
+\subsection{Platform}
+All measurements were taken on an Orange Pi RV2 (Table~\ref{tab:platform}).
+The eight X60 cores form two clusters (cores 0--3 and 4--7); each cluster
+shares one 512\,KiB L2. Cache sizes were read from \texttt{sysfs} and
+confirmed by the latency steps in Sec.~\ref{sec:s2}.
+
+\begin{table}[t]
+\centering
+\caption{Platform under test.}
+\label{tab:platform}
+\begin{tabular}{@{}lp{0.64\columnwidth}@{}}
+\toprule
+SoC / board      & SpacemiT K1 / Orange Pi RV2, 8\,GB \\
+Cores            & 8\,$\times$ X60, in-order, RV64GCV, RVV~1.0, VLEN~256 \\
+Frequency        & \texttt{performance} governor; 1.8\,GHz (1.6\,GHz in Stage~4) \\
+L1D              & 32\,KiB, 4-way, 64\,B lines, private \\
+L2               & 512\,KiB, 16-way, shared by 4 cores (2 clusters) \\
+DRAM             & LPDDR4X; 10.66\,GB/s peak (vendor specification) \\
+Extensions       & zicbom, zicboz, zba/zbb/zbc/zbs, zvfh, sscofpmf; \texttt{prefetch.r/w} hints are executed \\
+OS / compiler    & Debian, Linux 6.18, GCC 14.2, OpenMP \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Programs}
+The central program is \texttt{gate\_sweep}, which applies the same $R_x$
+gate to $q=0,\dots,n-1$ and records the time and, optionally, hardware
+counters. Its pair loop is parallelised with \texttt{omp for
+schedule(static)}; GCC did not vectorise it, and the loop executes 37.06
+scalar instructions per pair. To characterise the memory system we use a
+dependent random pointer chase (\texttt{lat\_chase}) for L1, L2 and DRAM
+latency, run on one thread or on two threads in the same or in different
+clusters, and STREAM~5.10~\cite{stream} with explicit core lists for
+sustainable bandwidth. Because no vendor event list exists, a third tool
+(\texttt{pmu\_tara}) fingerprints all raw PMU events 0x00--0xff on four
+workloads with known behaviour to find memory-side events. For simulation
+we use gem5~\cite{gem5} with an in-order model of one X60 core and eight
+prefetcher configurations. The optimisation work is done in
+\texttt{circsim}, our circuit simulator in C and OpenMP, which reads a gate
+list and implements a baseline, cache blocking, static remapping and
+pre-touch. The last stage adds two probe programs: \texttt{pf\_probe}, a set
+of prefetcher micro-benchmarks, and \texttt{gate\_pf}, a single and fused
+gate kernel with blocking, software prefetch and pre-touch modes.
+
+\subsection{Measurement protocol}
+The board is shared with other students. Every run records the load
+average, logged-in users, governor, per-core frequency, temperature and
+top processes before and after the run. Unless stated otherwise threads
+are pinned with \texttt{OMP\_PLACES=cores OMP\_PROC\_BIND=spread}; key runs
+were repeated unbound. Each configuration has an untimed warm-up, 3--50
+repetitions, and we report the median. Within one process repetitions
+differ by less than 1\,\%. Counters are read with
+\texttt{perf\_event\_open} in user mode. Correctness: \texttt{circsim}
+matches fp64 Qiskit references in all 300 Stage-4 tests and all 48
+Stage-5 tests; all \texttt{gate\_pf} modes produce bit-identical states.
+
+\subsection{Project stages}
+The work proceeded in five stages, each answering a question raised by the
+previous one (Fig.~\ref{fig:timeline}): (1)~characterisation, (2)~diagnosis
+with latency and counters, (3)~architectural simulation, (4)~a circuit
+simulator with optimisations, and (5)~a model of the prefetcher and its
+interaction with blocking.
+
+\begin{figure}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.24\columnwidth}p{0.70\columnwidth}@{}}
+\toprule
+\textbf{Stage 1}\newline Oct 28--Nov 12 & Characterisation: STREAM, qubit sweep. \emph{Found the \qq{7}--8 slowdown.}\\
+\textbf{Stage 2}\newline Nov 29 & Diagnosis: latency ladder, counters, $n{=}15$ control. \emph{Misses at \qq{7}--8 are served by DRAM.}\\
+\textbf{Stage 3}\newline Nov 24--Dec 5 & gem5 with 8 prefetchers. \emph{No conflict misses; stock prefetchers do not reproduce the board.}\\
+\textbf{Stage 4}\newline Dec 9 & Circuit simulator: QFT, Grover, random. \emph{Blocking wins and unlocks 8 threads.}\\
+\textbf{Stage 5}\newline Dec 16--19 & Prefetcher probes, blocking/pre-touch, fused gates, real circuits. \emph{Mechanism and remaining penalty.}\\
+\bottomrule
+\end{tabular}
+\caption{Project timeline. Each stage answers the question left open by the previous one.}
+\label{fig:timeline}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Results}\label{sec:results}
+
+\subsection{Stage 1: Characterisation}\label{sec:s1}
+
+\paragraph*{Bandwidth}
+Table~\ref{tab:stream} lists STREAM Triad bandwidth. It saturates at two
+threads; eight threads are slower than two. Placement matters: two threads
+on different clusters reach 6.47\,GB/s, two on the same cluster only
+5.24\,GB/s ($-19$\,\%), and four threads on one cluster are 21\,\% slower
+than a 2+2 split. The best value is 61\,\% of the 10.66\,GB/s peak.
+With these numbers the roofline ceiling for a single-precision gate is
+$0.88\times6.47\approx5.7$\,GFLOP/s.
+
+\begin{table}[t]
+\centering
+\caption{STREAM Triad bandwidth (GB/s), $10^7$ fp64 elements.}
+\label{tab:stream}
+\begin{tabular}{@{}lr|lr@{}}
+\toprule
+Threads & Triad & Placement (cores) & Triad \\
+\midrule
+1 & 5.22 & 2t same cluster (0,1)      & 5.24 \\
+2 & 6.37 & 2t diff.\ clusters (0,4)   & \textbf{6.47} \\
+4 & 6.18 & 4t same cluster (0--3)     & 4.83 \\
+8 & 5.48 & 4t 2+2 (0,1,4,5)           & 6.11 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph*{Qubit sweep}
+Fig.~\ref{fig:qsweep}(a) and Table~\ref{tab:sweep} show the single-thread
+sweep. Time is flat for $q\le4$ (18.85\,ns per pair), rises by 9--12\,\% at
+\qq{5}--6, doubles at \qq{7} ($+114$\,\%), stays high at \qq{8} ($+78$\,\%)
+and returns to within 7\,\% of the baseline for $q\ge9$. The 8\,MiB
+($n{=}20$) state reproduces the 128\,MiB ($n{=}24$) curve within one
+percentage point. Instruction count (37.06--37.12 per pair), L1D accesses
+and dTLB misses (one per 4\,KiB page) are constant over $q$. The slowdown
+is therefore not extra work and not a TLB effect: it comes from the memory
+hierarchy.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_qsweep.pdf}
+\caption{Single-thread $R_x$ sweep (core 0, median). (a)~Slowdown relative
+to \qq{0}. (b)~Extra time per additional L1 miss,
+$c_q=(t_q-t_0)/(m_q-m_0)$, shown where the extra misses exceed 3\,\% of
+the vector's lines. At \qq{5}--6 an extra miss costs one L2 hit; at
+\qq{7}--8 it costs more than a DRAM access. With the state in the L2
+($n{=}15$) the \qq{7} penalty is only 9\,\%.}
+\label{fig:qsweep}
+\end{figure*}
+
+\subsection{Stage 2: Diagnosis}\label{sec:s2}
+
+\paragraph*{Latency ladder}
+The pointer chase (Table~\ref{tab:lat}) gives 1.1\,ns for L1 (2 cycles),
+$\approx$19\,ns for L2 (34 cycles) and 171--177\,ns for DRAM; a DRAM access
+costs nine L2 hits. Core 4 gives the same values. Two chases on the same
+cluster share one L2: at 384\,KiB per thread both reach DRAM latency
+(157\,ns), while on different clusters each keeps L2 latency
+(38\,ns at the same size).
+
+\begin{table}[t]
+\centering
+\caption{Load-to-use latency (dependent random chase, core 0).}
+\label{tab:lat}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Level (buffer size) & page mode & full mode & cycles \\
+\midrule
+L1 (4--32\,KiB)     & 1.12\,ns  & 1.12\,ns  & 2 \\
+L2 (128--256\,KiB)  & 18.8--19.0 & 20.1--21.1 & $\approx$34 \\
+DRAM (1\,MiB)       & 171.3     & 207.9     & $\approx$310 \\
+DRAM (64\,MiB)      & 176.9     & 269.2     & $\approx$320 \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize Page mode amortises TLB misses; full mode adds one per load.
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Sweep detail, $n{=}24$, one thread. L1 miss is per line of the
+vector; $c_q$ as in Fig.~\ref{fig:qsweep}.}
+\label{tab:sweep}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+$q$ & distance & ms/gate & slowdown & L1 miss & $c_q$ (ns) \\
+\midrule
+0 & 8\,B    & 158.2 & --        & 0.02\,\% & -- \\
+4 & 128\,B  & 160.2 & 1.3\,\%   & 0.03\,\% & -- \\
+5 & 256\,B  & 171.8 & 8.6\,\%   & 32.8\,\% & 19.9 \\
+6 & 512\,B  & 176.3 & 11.5\,\%  & 39.8\,\% & 21.7 \\
+7 & 1\,KiB  & 337.8 & \textbf{113.6\,\%} & 36.7\,\% & \textbf{233.8} \\
+8 & 2\,KiB  & 281.1 & \textbf{77.8\,\%}  & 25.7\,\% & 228.7 \\
+9 & 4\,KiB  & 169.0 & 6.9\,\%   & 4.7\,\%  & 110.1 \\
+12 & 32\,KiB & 160.7 & 1.6\,\%  & 0.3\,\%  & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph*{Miss count does not explain time}
+At \qq{7} the gate causes \emph{fewer} L1 misses than at \qq{6}
+(768\,k vs.\ 836\,k) but takes twice as long. The extra cost per miss
+(Fig.~\ref{fig:qsweep}b) separates two regimes: $\approx$20--22\,ns at
+\qq{5}--6, equal to an L2 hit, and $\approx$229--234\,ns at \qq{7}--8,
+above the DRAM latency. We infer that at \qq{5}--6 the extra misses are
+served by the L2 (the prefetcher still fills it), while at \qq{7}--8 they
+are served by DRAM. The \emph{L2-resident control} supports this: with a
+256\,KiB state ($n{=}15$) the same access pattern produces the same L1
+miss ratio, but the \qq{7} penalty drops from 114\,\% to 9\,\% and each
+extra miss costs $\approx$21\,ns. The $\approx$55\,ns by which $c_q$
+exceeds the chase latency at \qq{7} is not explained; write-back traffic
+and DRAM row conflicts are candidates.
+
+\paragraph*{Hardware counters}
+Linux exposes no L2 or last-level event on this core and no DDR PMU. We
+fingerprinted all 256 raw events on four workloads with known behaviour
+(L1-, L2-, DRAM-resident chase and a sequential read). Reference events
+validate the method: L1D misses are 36 / 1.05\,M / 1.05\,M / 2.3\,k for
+$2^{20}$ loads. Event \texttt{0xa3} first looked like an L2 demand miss,
+but Stage~5 showed that it equals the dTLB miss count at every stride and
+is 2 per access when every access is on a new page; it counts page-table
+walks. Event \texttt{0xb9} behaves like a ``wait-for-DRAM'' event
+($\approx$0 for L2-served streams, $\approx$1 per line when prefetching
+fails). Both meanings are inferred; no vendor documentation was found.
+
+\paragraph*{Software prefetch}
+\texttt{zicbop} is not advertised, but \texttt{prefetch.r/w} execute:
+issued 4--16 iterations ahead they cut a dependent random load over
+64\,MiB from 277\,ns to 92\,ns. Software prefetch is therefore available as
+an optimisation.
+
+\paragraph*{Process-dependent \qq{9} anomaly}
+In some processes \qq{9} (4\,KiB distance) is up to 3.6$\times$ slower than
+\qq{0} in every repetition, while other processes with identical settings
+show only $+7$\,\%. Because the effect is fixed per process, physical page
+placement is the likely cause; we report the normal case and leave this
+open.
+
+\subsection{Stage 3: Architectural simulation with gem5}\label{sec:s3}
+
+We modelled one X60 core in gem5~26.0 with its in-order CPU model
+(MinorCPU, a simple in-order pipeline that, like the X60, stalls on a
+cache miss) at 1.8\,GHz with the same L1D and L2, ran the same kernel at $n{=}20$ and
+$q=0$--11, and tried eight prefetcher configurations (none, stride,
+tagged/next-line, BOP, SPP, AMPM at L1 and/or L2), 80 runs in total.
+Without prefetching the L1D miss count is the same at every $q$
+($\approx$131\,k, exactly the number of lines in the vector) and time is
+flat: there are \emph{no conflict misses}, so cache associativity does not
+cause the slowdown.
+
+No configuration reproduces the board's \qq{7}--8 peak
+(Fig.~\ref{fig:gem5}): the worst gem5 case at \qq{7} is $+14$\,\%
+against $+112$\,\% on the board. Instead, gem5's stride prefetchers fail at
+\qq{4} ($+66$ to $+80$\,\%), where the board shows $+1.3$\,\%. In the
+\texttt{none:stride} run the slow \qq{4} has the same miss count as every
+other $q$, but 100\,\% of the misses are served by DRAM instead of 92--98\,\%
+by the L2. DRAM traffic is identical in every configuration (one read and
+one write of the vector). Two conclusions follow: (i)~the slowdown is
+decided by \emph{where} misses are served, not by how many there are or how
+many bytes move; (ii)~the peak position depends on which pattern the
+prefetcher misses, and the X60's prefetcher differs from gem5's stock ones.
+The model is not latency-calibrated (L2 15 vs.\ 34 cycles, DRAM 66 vs.\
+172\,ns), so we use it as qualitative evidence only.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_gem5.pdf}
+\caption{Slowdown vs.\ \qq{0} on the board and in gem5 ($n{=}20$),
+selected prefetcher configurations (L1\,:\,L2).}
+\label{fig:gem5}
+\end{figure}
+
+\subsection{Stage 4: Circuit simulator and optimisations}\label{sec:s4}
+
+\paragraph*{Simulator}
+\texttt{circsim} reads a gate list generated with Qiskit and supports
+general $2\times2$ gates with optional controls (H, X, Y, $R_x$, $R_y$, CX),
+diagonal gates (Z, S, T, $R_z$, CZ, CP, multi-controlled phase) and SWAP.
+Diagonal gates use a single sequential pass. In the baseline every gate is
+a full pass over the state. With blocking (B13 or B14) the state is cut
+into chunks of $2^{13}$ (64\,KiB) or $2^{14}$ (128\,KiB) amplitudes, and
+consecutive local gates, i.e.\ gates whose target is below $b$ or that are
+diagonal, are applied chunk by chunk; a global gate remains a full pass.
+Remapping (R) sorts logical qubits by how often they are used and places
+them on physical positions so that the slow positions 5--8 receive the
+least used qubits.
+Circuits: QFT (240 gates), random (300) and Grover (590), $n{=}20$.
+These Stage-4 runs used 1.6\,GHz; Stage-5 runs at 1.8\,GHz reproduce the
+same speedups.
+
+\paragraph*{Results}
+Table~\ref{tab:turB} summarises the results. Blocking speeds up every
+circuit and the gain grows with the thread count: 1.13--1.18$\times$ on one
+thread, 1.49--1.69$\times$ on eight. B13 and B14 do not differ
+significantly. Grover gains least because 207 of its 238 blocked steps
+are still full passes: its multi-controlled and diffusion gates touch
+high qubits. Remapping alone ranges from 0.91$\times$ to 1.13$\times$ with
+no consistent direction, and B13+R is always slightly slower than B13.
+In these circuits gates are spread evenly over qubits, so moving the slow
+positions to other qubits does not reduce total traffic.
+
+\begin{table}[t]
+\centering
+\caption{Stage 4: median time (ms) and speedup over baseline, $n{=}20$, spread placement.}
+\label{tab:turB}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Circuit & Thr. & Base & B13 & R & B13+R \\
+\midrule
+\multirow{4}{*}{QFT}    & 1 & 2440 & 1.18$\times$ & 1.06$\times$ & 1.17$\times$ \\
+                        & 2 & 1167 & 1.12$\times$ & 0.93$\times$ & 1.10$\times$ \\
+                        & 4 & 679  & 1.27$\times$ & 1.06$\times$ & 1.26$\times$ \\
+                        & 8 & 483  & \textbf{1.60$\times$} & 1.06$\times$ & 1.60$\times$ \\
+\midrule
+\multirow{4}{*}{Random} & 1 & 3530 & 1.17$\times$ & 1.01$\times$ & 1.16$\times$ \\
+                        & 2 & 1833 & 1.19$\times$ & 1.13$\times$ & 1.18$\times$ \\
+                        & 4 & 1051 & 1.27$\times$ & 1.12$\times$ & 1.25$\times$ \\
+                        & 8 & 904  & \textbf{1.69$\times$} & 1.07$\times$ & 1.62$\times$ \\
+\midrule
+\multirow{4}{*}{Grover} & 1 & 8022 & 1.13$\times$ & 0.98$\times$ & 1.11$\times$ \\
+                        & 2 & 3802 & 1.07$\times$ & 1.01$\times$ & 1.05$\times$ \\
+                        & 4 & 2068 & 1.13$\times$ & 1.02$\times$ & 1.11$\times$ \\
+                        & 8 & 1902 & \textbf{1.49$\times$} & 1.00$\times$ & 1.43$\times$ \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize Repetitions differ by $\le$0.4\,\%. 1.6\,GHz.
+\end{table}
+
+\subsection{Stage 5: The X60 prefetcher and the remaining penalty}\label{sec:s5}
+
+Stage~4 left two questions: what exactly does the prefetcher miss, and does
+blocking remove the \qq{7}--8 penalty or only dilute it?
+
+\paragraph*{Prefetcher type}
+A stride test reads a large array with a constant stride $S$
+(Fig.~\ref{fig:stride}). Strides from 128\,B to 1.5\,KiB cost 17--26\,ns
+per line, i.e.\ L2 time; a next-line prefetcher would already fail at
+128\,B. At 2\,KiB (two accesses per page) the cost rises to 43\,ns, and
+from 3\,KiB on (at most one access per page) every line costs
+197--232\,ns, i.e.\ DRAM plus TLB. Negative strides behave the same.
+The X60 therefore has a \emph{stride prefetcher that trains inside a
+4\,KiB page and needs two to three accesses there}. Further probes show:
+training costs $\approx$3 misses per new stream, independent of its length;
+a trained sequential stream crosses page boundaries almost for free; 8--12
+concurrent streams are tracked; and lines are brought mainly into the L2,
+which is why L1 miss counts alone are misleading. The same stride results
+were obtained with counters disabled, so the counters do not disturb the
+measurement.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_stride.pdf}
+\caption{Stride probe: time per cache line for a constant-stride read.
+Blue: hidden by the prefetcher; orange: partly hidden; grey: not prefetched.}
+\label{fig:stride}
+\end{figure}
+
+\paragraph*{Why \qq{7} and 8}
+At \qq{7} one page contains A\,B\,A\,B: alternating 1\,KiB runs of the two
+partner streams. Each run ends about when the prefetcher has learned it,
+and the next run looks like a new stream. A single stream with the same
+run-and-skip pattern costs 35\,ns per line; the two interleaved streams
+cost 106\,ns, and $\approx$30\,\% of their lines wait for DRAM. At \qq{8}
+the runs are 2\,KiB, so each page holds only one short run and even a
+single stream is not prefetched (109\,ns). At \qq{10} a run spans several
+pages and the prefetcher wins again (31\,ns). Writes increase the cost by
+$\approx$30\,\% but the read pattern is the cause.
+
+\paragraph*{Can the prefetcher be switched off?}
+The enable bit sits in a vendor CSR that is writable only in machine mode,
+i.e.\ by the OpenSBI firmware. Linux, even as root, runs in supervisor mode
+and cannot change it. We prepared an OpenSBI patch and a kernel module
+that would expose the bit, but did not flash them because the board is
+shared and a faulty firmware would make it unbootable.
+
+\paragraph*{Does blocking fix it?}
+Using the same kernel on a 32\,MiB state ($n{=}22$), we compare full passes
+(base), blocking with four gates per chunk (blk), software prefetch 16
+lines ahead (swpf) and blocking with a sequential pre-touch of each chunk
+(Fig.~\ref{fig:blocking}). Blocking reduces the \qq{7} penalty from
+112\,\% to 33\,\% and the \qq{8} penalty from 77\,\% to 23\,\%, but does not
+remove it: the chunk still arrives from DRAM \emph{once} with the
+unfriendly pattern, and blocking only divides this cost over four gates.
+With only one gate per chunk (G=1) blocking cannot help at all.
+Pre-touch brings the penalty down to 7--9\,\%, the L2 level seen at
+\qq{5}--6, and even with G=1 makes \qq{7} 32\,\% faster (83.4 to
+56.8\,ms). It costs 29\,\% on good qubits, so it should be enabled only for
+\qq{7}--8. Software prefetch fixes \qq{8} ($+15$\,\%) but not \qq{7}
+($+85$\,\%); we do not yet know why.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_blocking.pdf}
+\caption{Single gate, $n{=}22$, four gates per chunk: slowdown vs.\ \qq{0}
+for full passes, blocking, software prefetch and blocking with pre-touch.
+$^*$Relative to its own \qq{0}, which pays $+7$\,\% for the pre-touch.}
+\label{fig:blocking}
+\end{figure}
+
+\paragraph*{Fused gates}
+Simulators often fuse several gates into one $k$-qubit gate.
+Table~\ref{tab:fusion} shows that the slowdown does not disappear but moves
+to higher qubits: the set $\{9,10,11\}$ is 48\,\% slower than
+$\{0,1,2\}$, because the fused gate reads 8 streams whose distances exceed
+the prefetcher's reach. Blocking reduces this to 20\,\% and blocking with
+pre-touch to 8\,\%. Software prefetch makes it worse: large-stride
+prefetches cross page boundaries and dTLB misses grow 25-fold.
+
+\begin{table}[t]
+\centering
+\caption{Fused 3/4-qubit gate, $n{=}22$: ms per gate.}
+\label{tab:fusion}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Targets & base & swpf & blk & blk+touch \\
+\midrule
+0,1,2 (reference) & 172.8 & 176.6 & 171.9 & 176.1 \\
+5,6,7             & 190.7 & 183.9 & 177.7 & 179.7 \\
+2,7,12            & 213.9 & 211.4 & 186.9 & 179.0 \\
+9,10,11           & 256.1 & 268.4 & 206.8 & 187.4 \\
+8,9,10,11 ($k{=}4$) & 245.2 & 275.8 & 222.2 & 220.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph*{Real circuits}
+Finally we added a targeted pre-touch (T) to \texttt{circsim} for gates on
+qubits 7--8 and a remapping that moves only qubits 7 and 8 (R78)
+(Table~\ref{tab:eb}). All 48 correctness tests passed. Blocking again
+gives 1.03--1.20$\times$ on one thread and 1.65--1.72$\times$ on eight.
+With blocking on, pre-touch has almost nothing left to do: the number of
+full-pass steps that target qubits 7--8 drops to 0 (Grover), 1 (QFT) and 4
+(random), because blocking already absorbs those gates. Without blocking,
+pre-touch gives a small but consistent gain on one thread; on eight threads
+it disappears, because bandwidth is saturated and the pre-touch becomes
+extra traffic (random 8t: $+6$\,\%). R78 is again inconsistent
+($-6.5$\,\% for QFT on one thread, $+11$\,\% for Grover on four).
+
+We also observed that, across fresh processes, Grover's one-thread
+baseline settles in one of two speeds ($\approx$6.70\,s or $\approx$7.22\,s,
+$\pm$7\,\%), while repetitions inside a process differ by less than 1\,\%.
+The $-11$\,\% pre-touch gain in Table~\ref{tab:eb} compares a slow-mode
+baseline with a fast-mode pre-touch run; five fresh processes per variant
+give a consistent gain of $\approx$4\,\%. Blocking (6.22\,s) is faster than
+both modes. We therefore do not trust single-thread differences below
+7\,\% without several fresh processes.
+
+\begin{table}[t]
+\centering
+\caption{Stage 5 real circuits, $n{=}20$, 1.8\,GHz: median time (ms), 3 repetitions.}
+\label{tab:eb}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Circuit & Thr. & base & T & R78 & B13 & B13+T \\
+\midrule
+\multirow{3}{*}{Grover} & 1 & 7252$^\dagger$ & 6448 & 7406 & 6279 & 6281 \\
+                        & 4 & 2112 & 2038 & 2349 & 1724 & 1715 \\
+                        & 8 & 2132 & 2141 & 2098 & 1289 & 1278 \\
+\midrule
+\multirow{3}{*}{QFT}    & 1 & 2215 & 2195 & 2071 & 1844 & 1844 \\
+                        & 4 & 655  & 607  & 614  & 483  & 485 \\
+                        & 8 & 477  & 475  & 499  & 284  & 284 \\
+\midrule
+\multirow{3}{*}{Random} & 1 & 2883 & 2791 & 2818 & 2799 & 2675 \\
+                        & 4 & 971  & 983  & 969  & 779  & 779 \\
+                        & 8 & 928  & 983  & 960  & 538  & 536 \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize $^\dagger$Slow-mode process; see text.
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Parallelisation and Scaling}\label{sec:parallel}
+
+\paragraph*{Parallel decomposition}
+Both kernels use OpenMP with a static decomposition. In
+\texttt{gate\_sweep} the $2^{n-1}$ pairs of a gate are split evenly with
+\texttt{schedule(static)}. In \texttt{circsim} one parallel region spans
+the whole circuit. A full-pass gate is split into contiguous ranges per
+thread; a blocked step distributes chunks over threads, and each thread
+applies all local gates of the step to its chunk while the chunk is in its
+cluster's L2. A barrier separates steps, since a global gate needs the
+whole state to be up to date:
+
+\begin{lstlisting}
+#pragma omp parallel
+for (s = 0; s < nsteps; s++) {
+  if (!step[s].blocked)            /* global gate */
+    apply(gate, my_range(tid, T));
+  else {
+    #pragma omp for schedule(static) nowait
+    for (c = 0; c < nchunks; c++)  /* 64 KiB chunk */
+      for (g = step[s].g0; g < step[s].g1; g++)
+        apply(gate[g], chunk(c));
+  }
+  #pragma omp barrier
+}
+\end{lstlisting}
+
+With $2^{13}$-amplitude (64\,KiB) chunks, the four threads of a cluster
+together use 256\,KiB of their shared 512\,KiB L2. The latency test
+(Sec.~\ref{sec:s2}) shows why the chunk must stay small: two co-running
+threads with 384\,KiB each already fall back to DRAM latency.
+
+\paragraph*{Bandwidth limits scaling}
+With $n{=}24$, one gate on \qq{0} takes 157.6\,ms on one thread, 80.0 on two,
+55.9 on four and 65.7\,ms on eight: four threads already move
+4.8\,GB/s, 75\,\% of the best STREAM value, and eight threads are slower
+than four. Unbound runs give the same picture (52.4 vs.\ 64.0\,ms). The
+\qq{7} penalty persists up to four threads ($+114$ to $+135$\,\%) and falls
+to $+54$\,\% at eight, where \qq{0} itself is already bandwidth-bound.
+
+\paragraph*{Placement and load balance}
+Cluster placement changes bandwidth by about 20\,\% (Table~\ref{tab:stream}).
+With six threads the default spread placement puts two threads on one
+cluster and four on the other; the slowest thread is then 43\,\% slower
+than the fastest, because four threads share one L2 and one memory path.
+A balanced 3+3 placement reduces the gap to 5\,\% and the gate time from
+72.0 to 66.7\,ms ($-7$\,\%). Even placement across clusters therefore
+matters as much as the number of threads.
+
+\paragraph*{Blocking unlocks scaling}
+Fig.~\ref{fig:scaling} shows the circuit speedup of each variant over its
+own one-thread time. The baseline scales well to four threads and then
+flattens: 8 threads give 5.0$\times$ (QFT), 3.9$\times$ (random) and
+4.2$\times$ (Grover); for Grover, 8 threads are only 8\,\% faster than four.
+With blocking the same circuits scale to 6.8$\times$, 5.6$\times$ and
+5.5$\times$. Blocking loads each chunk from DRAM once per group of local
+gates instead of once per gate, so the threads stop competing for the
+saturated memory path. This is why blocking's speedup over the baseline
+grows from 1.13--1.18$\times$ on one thread to 1.49--1.69$\times$ on
+eight: on this board blocking is primarily a \emph{parallel scalability}
+optimisation.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_scaling.pdf}
+\caption{Thread scaling of the circuit simulator ($n{=}20$, spread placement,
+Stage 4): speedup of each variant over its own one-thread time. The baseline
+saturates DRAM bandwidth at 4--8 threads; blocking keeps scaling.}
+\label{fig:scaling}
+\end{figure*}
+
+% ---------------------------------------------------------------------
+\section{Discussion}\label{sec:discussion}
+
+\paragraph*{RQ1}
+Yes. On the X60 the target qubit changes gate time by up to 114\,\% with
+identical work. The cause is not cache capacity or associativity (no
+conflict misses in gem5) and not the number of misses, but where they are
+served. The X60's stride prefetcher trains within a 4\,KiB page and cannot
+follow the two short interleaved runs that a gate on qubit 7 or 8
+generates, so those lines come from DRAM.
+
+\paragraph*{RQ2}
+Cache blocking removes most of the penalty (112\,\% to 33\,\% on a single
+gate; in real circuits the gates on qubits 7--8 fall inside blocks), but
+the first DRAM access of every chunk keeps the unfriendly pattern. A
+sequential pre-touch recovers almost all of the rest (to $\approx$9\,\%)
+and is a cheap software fix when applied selectively. Software prefetch is
+inconsistent and harmful for fused gates. Static remapping does not help
+because gates in the studied circuits are spread over all qubits; it may
+help circuits with very uneven qubit usage.
+
+\paragraph*{RQ3}
+Blocking matters most with many threads: it removes the bandwidth
+bottleneck that stops the baseline at four threads. Thread placement that
+balances the two clusters is needed as well. Techniques that add traffic,
+such as pre-touch, lose their benefit at eight threads.
+
+\paragraph*{In-order cores and MLP}
+Thomaz et~al.~\cite{thomaz2026} suggested that blocking does not help on
+out-of-order CPUs because MLP hides memory latency. On the X60, four
+independent random loads take 227\,ns versus 361\,ns for dependent ones,
+an overlap of only $\approx$1.6. With so little MLP every uncovered miss
+is paid in full, and blocking helps even on a single thread. Our results
+are consistent with the MLP explanation, though we did not test an
+out-of-order core with the same code. They also agree with the
+observation of Shi et~al.~\cite{shi2026europar} that vectorisation brings
+no gain on the X60: the kernel is limited by memory, not computation.
+
+% ---------------------------------------------------------------------
+\section{Limitations}\label{sec:limits}
+The most important limitation is that we could not disable the
+prefetcher. Its enable bit requires machine-mode firmware, which we did not
+flash on the shared board, so there is no direct prefetch-off measurement.
+L2 misses are also not measured directly: the meanings of the raw events
+\texttt{0xa3} and \texttt{0xb9} are inferred from fingerprints, and the
+attribution of the \qq{7}--8 misses to DRAM rests on the cost per miss, the
+L2-resident control and the stride probes. The gem5 model is not
+calibrated (L2 and DRAM latencies, a DDR4 memory model), so we draw only
+qualitative conclusions from it. The kernel offers no transparent huge
+pages, so the 4\,KiB training limit could not be tested with larger pages.
+Two observations remain unexplained: the process-dependent \qq{9} anomaly
+and the two speeds of Grover.
+
+The scope is also limited. We use a scalar kernel, a single-precision AoS
+layout, $n=20$--24 and three circuit families, and Stage~4 ran at 1.6\,GHz
+while the rest ran at 1.8\,GHz. Other users' jobs may interfere on the
+shared board; we log the system state for every run and discard runs with
+visible interference. Finally, the DRAM peak bandwidth is taken from the
+vendor specification rather than measured.
+
+% ---------------------------------------------------------------------
+\section{Conclusion and Future Work}\label{sec:conclusion}
+
+On an in-order RISC-V processor, data placement matters: the same gate
+is up to twice as slow depending on which qubit it targets. The reason is
+a stride prefetcher that does not recognise two short interleaved streams
+in one page, combined with a core that cannot hide the resulting DRAM
+latency. Cache blocking removes most of this penalty and, by reducing DRAM
+traffic, lets the simulator scale to eight cores (up to 1.7$\times$ over
+the 8-thread baseline); a selective sequential pre-touch recovers most of
+the rest.
+
+The most promising direction for future work is on the hardware side.
+The X60 treats every 1\,KiB run at \qq{7} as a new stream and retrains on
+each one. A run-aware stride prefetcher, which stores a run length and a
+skip distance with each stream entry, could learn the pattern once and
+fetch the next run in advance; we plan to evaluate this idea in gem5 after
+testing gem5's existing delta-based prefetchers. On the measurement side,
+a dedicated board would allow a direct comparison with the prefetcher
+disabled, and a sweep of the prefetch distance should explain why software
+prefetch fails at \qq{7}. We also want to extend the study to larger states
+($n=24$--26), the SoA layout and a vectorised kernel, and to circuits with
+uneven qubit usage such as QPE, where remapping may pay off.
+
+% ---------------------------------------------------------------------
+\appendices
+\section{Reproducibility}\label{app:repro}
+All code, scripts and raw results are in the project repository
+\texttt{reynaz-riscv}. Each stage has its own folder with \texttt{src/},
+\texttt{scripts/} and \texttt{results/<date>/}; every result file has a
+\texttt{.meta} file with the system state. The stages map to folders as
+follows: Stage~1 \texttt{round\_0\_characterization}, Stage~2
+\texttt{round\_a\_diagnostics}, Stage~3 \texttt{round\_c\_arch\_sim},
+Stage~4 \texttt{round\_b\_circuit\_sim}, Stage~5
+\texttt{round\_e\_prefetcher}. Each stage runs with one command from the
+repository root on the board, e.g.
+\begin{lstlisting}
+bash round_e_prefetcher/scripts/run_round_e.sh   # probes, gate_pf
+bash round_e_prefetcher/scripts/run_round_eb.sh  # real circuits
+bash round_e_prefetcher/scripts/demo.sh          # live demo
+\end{lstlisting}
+The live demo prints the stride table (prefetcher limit) and runs Grover
+($n{=}20$, one thread) with and without blocking.
+
+% ---------------------------------------------------------------------
+\begin{thebibliography}{99}
+\bibitem{haner2017} T.~H\"aner and D.~S.~Steiger, ``0.5 petabyte simulation
+  of a 45-qubit quantum circuit,'' in \emph{Proc.\ SC}, 2017.
+\bibitem{fatima2021} A.~Fatima and I.~L.~Markov, ``Faster Schr\"odinger-style
+  simulation of quantum circuits,'' arXiv:2008.00216, 2020.
+\bibitem{rezaei2025} Rezaei \emph{et~al.}, ``Low-level and NUMA-aware
+  optimization for high-performance quantum simulation,''
+  arXiv:2506.09198, 2025.
+\bibitem{thomaz2026} Thomaz \emph{et~al.}, ``Accelerating state-vector
+  quantum simulation on integrated GPUs via cache locality optimization: A
+  cross-architecture evaluation,'' arXiv:2605.15098, 2026.
+\bibitem{wang2026} Wang \emph{et~al.}, ``Large-scale quantum circuit
+  simulation on HPC cluster via cache blocking, boosting, and gate fusion
+  optimization,'' arXiv:2604.12256, 2026.
+\bibitem{doi2020} J.~Doi and H.~Horii, ``Cache blocking technique to large
+  scale quantum computing simulation on supercomputers,'' in \emph{Proc.\
+  IEEE QCE}, 2020.
+\bibitem{shi2026europar} Shi \emph{et~al.}, ``Closer in the gap: Towards
+  portable performance on RISC-V vector processors,'' in \emph{Proc.\
+  Euro-Par}, LNCS 16781, 2026.
+\bibitem{nassyr2026} Nassyr \emph{et~al.}, ``Great expectations:
+  Benchmarking the real-world performance of RVV~1.0 in HPC,''
+  arXiv:2608.28097, 2026.
+\bibitem{volokitin2023} Volokitin \emph{et~al.}, ``Case study for running
+  memory-bound kernels on RISC-V CPUs,'' arXiv:2305.09266, 2023.
+\bibitem{almerol2026} Almerol \emph{et~al.}, ``Is RISC-V ready for massively
+  parallel astrophysical codes?'' arXiv:2606.15490, 2026.
+\bibitem{stream} J.~D.~McCalpin, ``Memory bandwidth and machine balance in
+  current high performance computers,'' \emph{IEEE TCCA Newsletter}, 1995.
+\bibitem{gem5} J.~Lowe-Power \emph{et~al.}, ``The gem5 simulator: Version
+  20.0+,'' arXiv:2007.03152, 2020.
+\end{thebibliography}
+
+\end{document}

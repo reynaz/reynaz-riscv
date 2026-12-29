@@ -1,0 +1,24 @@
+Linux orangepirv2 6.18.50-current-spacemit #1 SMP PREEMPT_DYNAMIC Mon Sep  7 17:01:47 UTC 2026 riscv64 GNU/Linux
+gcc (Debian 14.2.0-19) 14.2.0
+flags: -O3 -Wall -Wno-unused-function -fopenmp -fno-tree-vectorize -march=rv64gcv
+5795ebc2e0e52bdda55c6f3c362d02c6  src/bench_utils.h
+9632977f79a95ceb1db7728559c44d13  src/circuit.h
+96970c33edf8324cb8d001a85341202e  src/circuit_sim.c
+f072211d82dd51ebbb821b66458a2a68  src/ddr_monitor.h
+91afef0c1dad0c8dcfab2c7f49b2808e  src/dram_bench.c
+1e48fba22463758309990ceb6b8ef5ad  src/gate_kernels.h
+47030d447a4cf34c01fd0b1f94c57757  src/prefetch_probe.c
+60f10917a1a33f356817b10aebf37a6f  src/qubit_sweep.c
+22c64aa5088da765d845bdc742fd6b7f  src/test_kernels.c
+8bafe20859eb4386667b7e2e57c7a0a8  run_benchmarks.sh
+/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu1/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu2/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu3/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu4/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu5/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu6/cpufreq/scaling_governor:performance
+/sys/devices/system/cpu/cpu7/cpufreq/scaling_governor:performance
+grep: /sys/kernel/mm/transparent_hugepage/enabled: No such file or directory
+2
+crw------- 1 root root 238, 0 Dec 21 13:00 /dev/ddr_bw

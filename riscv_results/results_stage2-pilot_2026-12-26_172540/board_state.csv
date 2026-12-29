@@ -1,0 +1,12 @@
+probe_lookahead_round1 before,17:25:42,load=0.34 0.08 0.03,freq=1800000 ,temp=34000 36000 ,users=1
+probe_lookahead_round1 after,17:25:52,load=0.44 0.11 0.04,freq=1800000 ,temp=37000 36000 ,users=1
+probe_runs_round1 before,17:25:54,load=0.44 0.11 0.04,freq=1800000 ,temp=34000 34000 ,users=1
+probe_runs_round1 after,17:25:57,load=0.49 0.13 0.04,freq=1800000 ,temp=35000 37000 ,users=1
+probe_stride_round1 before,17:25:59,load=0.45 0.12 0.04,freq=1800000 ,temp=33000 34000 ,users=1
+probe_stride_round1 after,17:26:04,load=0.45 0.12 0.04,freq=1800000 ,temp=36000 36000 ,users=1
+probe_load_sites_round1 before,17:26:06,load=0.41 0.12 0.04,freq=1800000 ,temp=35000 34000 ,users=1
+probe_load_sites_round1 after,17:26:08,load=0.41 0.12 0.04,freq=1800000 ,temp=36000 36000 ,users=1
+probe_swpf_round1 before,17:26:10,load=0.38 0.12 0.04,freq=1800000 ,temp=34000 35000 ,users=1
+probe_swpf_round1 after,17:26:26,load=0.52 0.16 0.06,freq=1800000 ,temp=37000 37000 ,users=1
+probe_streams_round1 before,17:26:28,load=0.52 0.16 0.06,freq=1800000 ,temp=35000 34000 ,users=1
+probe_streams_round1 after,17:26:48,load=0.66 0.22 0.08,freq=1800000 ,temp=36000 36000 ,users=1

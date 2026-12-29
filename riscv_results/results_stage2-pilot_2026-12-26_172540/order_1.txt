@@ -1,0 +1,6 @@
+probe_lookahead_round1 1 bin/prefetch_probe -t lookahead -s 1 -e cycles,instr,0xb8,0xb9
+probe_runs_round1 1 bin/prefetch_probe -t runs -s 1 -e cycles,instr,0xb8,0xb9
+probe_stride_round1 1 bin/prefetch_probe -t stride -s 1 -e cycles,instr,0xb8,0xb9
+probe_load_sites_round1 1 bin/prefetch_probe -t load_sites -s 1 -e cycles,instr,0xb8,0xb9
+probe_swpf_round1 1 bin/prefetch_probe -t swpf -s 1 -e cycles,instr,0xb8,0xb9
+probe_streams_round1 1 bin/prefetch_probe -t streams -s 1 -e cycles,instr,0xb8,0xb9
